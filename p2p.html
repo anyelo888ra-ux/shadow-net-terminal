@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>SHADOW NET // P2P Lobby</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --neon: #00ff66;
+      --gold: #f5c542;
+      --bg: #07080b;
+      --card: #16181f;
+      --border: #343946;
+      --danger: #ff3b4e;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #171922, var(--bg) 75%);
+      color: #fff; font-family: 'Courier New', monospace;
+      display: flex; flex-direction: column; justify-content: space-between; padding: 14px 18px;
+    }
+
+    /* Selector inicial de color SVG */
+    #colorGate {
+      position: fixed; inset: 0; z-index: 100; background: rgba(5, 6, 9, 0.96);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .gate-box {
+      width: 100%; max-width: 420px; background: #0f1219; border: 2px solid var(--neon);
+      padding: 22px; border-radius: 8px; text-align: center;
+    }
+    .swatches { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+    .swatch {
+      width: 32px; height: 32px; border-radius: 50%; border: 2px solid #fff; cursor: pointer;
+      transition: transform 0.12s;
+    }
+    .swatch:hover { transform: scale(1.15); }
+
+    /* Barra Superior (Fusionando Imagen 1 y 2) */
+    .top-bar {
+      display: grid; grid-template-columns: 230px 1fr 230px; gap: 12px; align-items: start;
+    }
+    .left-btns { display: flex; flex-direction: column; gap: 6px; }
+    .ui-btn {
+      background: #1c1f28; border: 1px solid #555e73; color: #fff; padding: 8px 10px;
+      font-family: inherit; font-weight: bold; font-size: 0.82rem; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; border-radius: 3px;
+    }
+    .ui-btn:hover { border-color: var(--neon); color: var(--neon); }
+
+    .center-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .privacy-pill {
+      font-size: 0.85rem; color: #9effb8; cursor: pointer; padding: 2px 10px;
+      border: 1px dashed #3b6e4c; border-radius: 4px;
+    }
+    .lobby-title-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; font-size: 0.85rem; }
+    .lobby-title-row input, .lobby-title-row select {
+      background: #12151d; border: 1px solid #495268; color: #fff; padding: 4px 8px;
+      font-family: inherit; font-size: 0.82rem; border-radius: 3px;
+    }
+
+    /* Selector de Modo de Juego */
+    .mode-strip { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+    .mode-pill {
+      padding: 4px 10px; font-size: 0.78rem; font-weight: bold; border-radius: 3px;
+      border: 1px solid #3a4152; background: #12141c; color: #8c96ad; cursor: pointer;
+    }
+    .mode-pill.active { border-color: var(--neon); color: var(--neon); background: #0c1c13; }
+    .mode-pill.locked { opacity: 0.55; cursor: not-allowed; }
+
+    /* Selector de 7 Noches */
+    .night-bar {
+      display: flex; align-items: center; justify-content: center; gap: 18px;
+      background: linear-gradient(90deg, transparent, rgba(0,0,0,0.85), transparent);
+      padding: 6px 28px; width: 100%; max-width: 520px;
+    }
+    .night-arrow {
+      width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #000;
+      border: none; font-weight: bold; cursor: pointer;
+    }
+    #nightLabel { font-size: 1.55rem; font-weight: bold; color: var(--neon); letter-spacing: 2px; }
+
+    .start-btn {
+      background: #232733; border: 2px solid #fff; color: #fff; font-size: 1.15rem;
+      font-weight: bold; padding: 14px 16px; cursor: pointer; font-family: inherit;
+      letter-spacing: 1px; transition: 0.15s;
+    }
+    .start-btn:hover { background: var(--neon); color: #000; border-color: var(--neon); }
+
+    /* Grid de Slots (1 a 10 Jugadores con Personaje SVG) */
+    .slots-wrap {
+      border-top: 2px solid #3b404e; border-bottom: 2px solid #3b404e;
+      background: rgba(10, 12, 17, 0.85); padding: 14px 10px; margin: 10px 0;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px;
+    }
+    .p-card {
+      background: linear-gradient(180deg, #252833, #13151b); border: 2px solid #444b5c;
+      border-radius: 4px; padding: 8px; display: flex; flex-direction: column; align-items: center;
+      position: relative;
+    }
+    .p-card.host { border-color: var(--gold); box-shadow: 0 0 15px rgba(245, 197, 66, 0.25); }
+    .p-card.empty { border-style: dashed; opacity: 0.65; justify-content: center; min-height: 235px; }
+    .crown { font-size: 1.1rem; color: var(--gold); height: 20px; }
+    .stars-mini { color: var(--gold); font-size: 0.72rem; letter-spacing: 2px; }
+    .role-badge {
+      background: #4e4528; color: #ffe58f; font-size: 0.65rem; padding: 1px 8px;
+      border-radius: 2px; margin: 3px 0; font-weight: bold;
+    }
+    .p-name { font-size: 0.95rem; font-weight: bold; color: #fff; margin: 2px 0; }
+    .xp-bar {
+      width: 100%; height: 11px; background: #0b0d12; border: 1px solid #555;
+      font-size: 0.6rem; text-align: center; color: #ffdf70; margin-bottom: 5px;
+    }
+    .station-tag { font-size: 0.68rem; color: #b8c2d9; margin-bottom: 6px; }
+    .svg-stage {
+      width: 100%; height: 96px; background: #0c0e14; border: 1px solid #333947;
+      display: flex; align-items: center; justify-content: center; border-radius: 3px;
+    }
+
+    /* Barra Inferior */
+    .bottom-bar {
+      display: grid; grid-template-columns: 240px 1fr 260px; gap: 12px; align-items: center;
+    }
+    .shuffle-box {
+      border: 1px solid #555; background: #161820; padding: 8px 10px;
+      display: flex; align-items: center; justify-content: space-between; opacity: 0.75;
+    }
+    .code-center { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .code-row { display: flex; gap: 6px; align-items: center; }
+    .code-display {
+      background: #e9edf5; color: #111; font-weight: bold; padding: 6px 16px;
+      min-width: 170px; text-align: center; border-radius: 2px; letter-spacing: 1px;
+    }
+    .eye-btn {
+      background: var(--danger); color: #fff; border: none; padding: 6px 9px;
+      font-weight: bold; cursor: pointer; border-radius: 2px;
+    }
+    .copy-btn {
+      background: #fff; color: #111; border: none; padding: 4px 18px;
+      font-family: inherit; font-weight: bold; font-size: 0.78rem; cursor: pointer;
+    }
+
+    /* Drawer de Chat [TAB] */
+    #chatDrawer {
+      position: fixed; right: 18px; bottom: 68px; width: 320px; height: 260px;
+      background: #0d1017; border: 2px solid var(--neon); border-radius: 6px;
+      display: none; flex-direction: column; z-index: 60; padding: 8px;
+    }
+    #chatFeed { flex: 1; overflow-y: auto; font-size: 0.76rem; display: flex; flex-direction: column; gap: 5px; }
+    .chat-line { background: #161b26; padding: 4px 7px; border-left: 3px solid var(--neon); }
+  </style>
+</head>
+<body>
+
+  <!-- Paso 1: Elegir Color del Personaje SVG -->
+  <div id="colorGate">
+    <div class="gate-box">
+      <h2 style="margin:0 0 6px; color:var(--neon);">PERSONALIZA TU PERSONAJE SVG</h2>
+      <p style="font-size:0.8rem; color:#aab;">Elige el color de tu avatar antes de entrar al Lobby P2P:</p>
+      <div id="gatePreview" style="margin:10px auto;"></div>
+      <div class="swatches" id="swatchList"></div>
+      <input type="color" id="customColorPicker" value="#9b30ff" style="width:120px; height:34px; cursor:pointer;">
+      <br><br>
+      <button class="start-btn" style="width:100%; font-size:0.95rem;" onclick="confirmAvatarColor()">ENTRAR A LA SALA P2P &gt;</button>
+    </div>
+  </div>
+
+  <!-- Barra Superior -->
+  <div class="top-bar">
+    <div class="left-btns">
+      <button class="ui-btn" onclick="location.href='index.html'"><span>⚙️ MENU / EXIT</span><span>[ESC]</span></button>
+      <button class="ui-btn" onclick="alert('Cada jugador tiene su propia PC en la oficina. Resuelve los códigos y vigila tu sector durante las 7 noches.')"><span>❓ HOW TO PLAY</span><span>?</span></button>
+      <button class="ui-btn" onclick="addBotPlayer()"><span>🤖 ADD BOT PLAYER</span><span>+</span></button>
+    </div>
+
+    <div class="center-head">
+      <div class="privacy-pill" id="privacyToggle" onclick="togglePrivacy()">(Public Lobby) — Clic para cambiar</div>
+      <div class="lobby-title-row">
+        <span>Lobby Name:</span>
+        <input type="text" id="lobbyNameInput" maxlength="24" onchange="broadcastLobby()">
+        <span>Max Players:</span>
+        <select id="maxPlayersSelect" onchange="changeMaxPlayers(this.value)"></select>
+      </div>
+
+      <!-- Modos de Juego + Truquito de Idioma en Story Mode -->
+      <div class="mode-strip">
+        <div class="mode-pill active" id="modeStory">STORY MODE</div>
+        <select id="roomLangSelect" onchange="broadcastLobby()" style="background:#0f1713; border:1px solid var(--neon); color:var(--neon); font-family:inherit; font-size:0.75rem; padding:3px 6px;">
+          <option value="ES">Idioma: Español</option>
+          <option value="EN">Language: English</option>
+          <option value="PT">Idioma: Português</option>
+        </select>
+        <div class="mode-pill locked" title="Sistema de roles en desarrollo">ROL MODE (EN TRABAJO)</div>
+        <div class="mode-pill locked" title="Próximamente">FREE MODE (COMING SOON)</div>
+      </div>
+
+      <!-- Selector de 7 Noches -->
+      <div class="night-bar">
+        <button class="night-arrow" onclick="changeNight(-1)">&lt;</button>
+        <div id="nightLabel">NIGHT ONE</div>
+        <button class="night-arrow" onclick="changeNight(1)">&gt;</button>
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:6px; align-items:stretch;">
+      <button class="start-btn" onclick="startNightForAll()">START NIGHT &gt;</button>
+      <div style="font-size:0.74rem; color:#9eb3c9; text-align:right;" id="netStatus">P2P: Inicializando...</div>
+    </div>
+  </div>
+
+  <!-- Grid de Jugadores (1 a 10 Slots con SVG) -->
+  <div class="slots-wrap" id="slotsGrid"></div>
+
+  <!-- Barra Inferior -->
+  <div class="bottom-bar">
+    <div class="shuffle-box">
+      <div>
+        <div style="font-weight:bold; font-size:0.82rem; color:#ff6677;">SHUFFLE ROLES</div>
+        <div style="font-size:0.65rem; color:#999;">PRONTO: ROLES ALEATORIOS</div>
+      </div>
+      <span style="font-size:1.3rem;">🔀</span>
+    </div>
+
+    <div class="code-center">
+      <div class="code-row">
+        <button class="eye-btn" onclick="toggleCodeVisibility()">👁️</button>
+        <div class="code-display" id="roomCodeBox">*Code Hidden*</div>
+      </div>
+      <button class="copy-btn" onclick="copyRoomCode()">COPY CODE</button>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end;">
+      <button class="ui-btn" style="width:220px;" onclick="toggleChat()"><span>💬 OPEN CHAT</span><span>[TAB]</span></button>
+    </div>
+  </div>
+
+  <!-- Chat Drawer -->
+  <div id="chatDrawer">
+    <div id="chatFeed"></div>
+    <div style="display:flex; gap:5px; margin-top:6px;">
+      <input type="text" id="chatInput" placeholder="Mensaje en sala..." style="flex:1; background:#07090d; border:1px solid var(--neon); color:#fff; padding:5px;">
+      <button class="copy-btn" onclick="sendLobbyChat()">OK</button>
+    </div>
+  </div>
+
+<script>
+  const P2P_BOOT_KEY = "shadownet_p2p_boot_v1";
+  const P2P_MATCH_KEY = "shadownet_p2p_match_v1";
+
+  const boot = JSON.parse(sessionStorage.getItem(P2P_BOOT_KEY) || '{"action":"create","playerName":"c00lkidd_v2yt","joinCode":""}');
+  const NIGHT_NAMES = ["NIGHT ONE", "NIGHT TWO", "NIGHT THREE", "NIGHT FOUR", "NIGHT FIVE", "NIGHT SIX!?", "NIGHT SEVEN"];
+  const STATIONS = [
+    "Main Terminal #1", "Security Desk #2", "Server Rack #3", "Janitor's Closet #4", "Parts & Service #5",
+    "Back Stage #6", "East Corridor #7", "West Vent #8", "Generator Room #9", "Control Hub #10"
+  ];
+  const PALETTE = ["#9b30ff", "#00ff66", "#ff3b4e", "#00ccff", "#ffcc00", "#ff7b00", "#ff66cc", "#ffffff"];
+
+  let selectedColor = "#9b30ff";
+  let codeHidden = true;
+  let peer = null;
+  let hostConn = null;
+  let guestConns = [];
+
+  let lobbyState = {
+    roomCode: "",
+    isPublic: true,
+    lobbyName: `${boot.playerName}'s Lobby`,
+    maxPlayers: 5,
+    nightIndex: 0,
+    lang: "ES",
+    players: []
+  };
+
+  /* ---------------- RENDER SVG PERSONAJE ---------------- */
+  function buildCharacterSVG(color, size = 76) {
+    return `
+      <svg width="${size}" height="${size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+        <!-- Cuerpo estilo pixel/vector limpio -->
+        <rect x="22" y="8" width="20" height="16" rx="3" fill="${color}" stroke="#000" stroke-width="2"/>
+        <!-- Ojos brillantes -->
+        <rect x="26" y="13" width="4" height="4" fill="#fff"/>
+        <rect x="34" y="13" width="4" height="4" fill="#fff"/>
+        <!-- Torso -->
+        <rect x="18" y="25" width="28" height="20" rx="3" fill="${color}" stroke="#000" stroke-width="2"/>
+        <!-- Placa / Badge -->
+        <rect x="36" y="29" width="6" height="4" fill="#ffcc00"/>
+        <!-- Brazos -->
+        <rect x="11" y="26" width="6" height="15" rx="2" fill="${color}" stroke="#000" stroke-width="2"/>
+        <rect x="47" y="26" width="6" height="15" rx="2" fill="${color}" stroke="#000" stroke-width="2"/>
+        <!-- Piernas -->
+        <rect x="21" y="45" width="8" height="14" rx="2" fill="${color}" stroke="#000" stroke-width="2"/>
+        <rect x="35" y="45" width="8" height="14" rx="2" fill="${color}" stroke="#000" stroke-width="2"/>
+      </svg>
+    `;
+  }
+
+  /* ---------------- SELECTOR DE COLOR INICIAL ---------------- */
+  const swatchList = document.getElementById("swatchList");
+  const customPicker = document.getElementById("customColorPicker");
+  function updateGatePreview(c) {
+    selectedColor = c;
+    customPicker.value = c;
+    document.getElementById("gatePreview").innerHTML = buildCharacterSVG(c, 92);
+  }
+  PALETTE.forEach(c => {
+    const d = document.createElement("div");
+    d.className = "swatch";
+    d.style.background = c;
+    d.onclick = () => updateGatePreview(c);
+    swatchList.appendChild(d);
+  });
+  customPicker.oninput = (e) => updateGatePreview(e.target.value);
+  updateGatePreview("#9b30ff");
+
+  function confirmAvatarColor() {
+    document.getElementById("colorGate").style.display = "none";
+    initLobbyNetwork();
+  }
+
+  /* ---------------- CONTROLES DE LOBBY ---------------- */
+  const maxSel = document.getElementById("maxPlayersSelect");
+  for (let n = 1; n <= 10; n++) {
+    const opt = document.createElement("option");
+    opt.value = n; opt.textContent = `${n} Jugadores`;
+    if (n === 5) opt.selected = true;
+    maxSel.appendChild(opt);
+  }
+
+  function togglePrivacy() {
+    if (boot.action !== "create") return;
+    lobbyState.isPublic = !lobbyState.isPublic;
+    renderLobby();
+    broadcastLobby();
+  }
+
+  function changeMaxPlayers(val) {
+    if (boot.action !== "create") return;
+    lobbyState.maxPlayers = parseInt(val);
+    if (lobbyState.players.length > lobbyState.maxPlayers) {
+      lobbyState.players = lobbyState.players.slice(0, lobbyState.maxPlayers);
+    }
+    renderLobby();
+    broadcastLobby();
+  }
+
+  function changeNight(delta) {
+    if (boot.action !== "create") return;
+    lobbyState.nightIndex = (lobbyState.nightIndex + delta + NIGHT_NAMES.length) % NIGHT_NAMES.length;
+    renderLobby();
+    broadcastLobby();
+  }
+
+  function addBotPlayer() {
+    if (boot.action !== "create") return alert("Solo el Host puede añadir Bots.");
+    if (lobbyState.players.length >= lobbyState.maxPlayers) return alert("Sala llena.");
+    const botNames = ["Bot_Jeremy", "Bot_Vanessa", "Bot_Fritz", "Bot_Mike", "Bot_Helpy", "Bot_Guard"];
+    const name = botNames[lobbyState.players.length % botNames.length];
+    const color = PALETTE[lobbyState.players.length % PALETTE.length];
+    lobbyState.players.push({
+      id: "BOT_" + Date.now() + "_" + Math.random(),
+      name,
+      color,
+      isHost: false,
+      isBot: true,
+      level: 10 + Math.floor(Math.random() * 25)
+    });
+    renderLobby();
+    broadcastLobby();
+  }
+
+  function removeBot(id) {
+    if (boot.action !== "create") return;
+    lobbyState.players = lobbyState.players.filter(p => p.id !== id);
+    renderLobby();
+    broadcastLobby();
+  }
+
+  function toggleCodeVisibility() {
+    codeHidden = !codeHidden;
+    renderLobby();
+  }
+
+  function copyRoomCode() {
+    if (!lobbyState.roomCode) return;
+    navigator.clipboard?.writeText(lobbyState.roomCode);
+    alert("Room Code copiado: " + lobbyState.roomCode);
+  }
+
+  /* ---------------- RED PEERJS P2P ---------------- */
+  function initLobbyNetwork() {
+    const shortCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    peer = boot.action === "create" ? new Peer("SN-" + shortCode) : new Peer();
+
+    peer.on("open", (id) => {
+      if (boot.action === "create") {
+        lobbyState.roomCode = id;
+        lobbyState.players = [{
+          id, name: boot.playerName, color: selectedColor, isHost: true, isBot: false, level: 41
+        }];
+        document.getElementById("netStatus").textContent = "P2P Host Activo";
+        renderLobby();
+      } else {
+        const target = boot.joinCode.startsWith("SN-") ? boot.joinCode : (boot.joinCode ? "SN-" + boot.joinCode : prompt("Introduce el Room Code de la sala:"));
+        if (!target) return;
+        lobbyState.roomCode = target;
+        hostConn = peer.connect(target);
+        hostConn.on("open", () => {
+          document.getElementById("netStatus").textContent = "Conectado a Sala";
+          hostConn.send({ type: "JOIN_REQ", id, name: boot.playerName, color: selectedColor });
+        });
+        hostConn.on("data", handleNetMessage);
+      }
+    });
+
+    peer.on("connection", (conn) => {
+      guestConns.push(conn);
+      conn.on("data", (msg) => handleNetMessage(msg, conn));
+      conn.on("close", () => {
+        lobbyState.players = lobbyState.players.filter(p => p.id !== conn.peer);
+        renderLobby();
+        broadcastLobby();
+      });
+    });
+  }
+
+  function handleNetMessage(msg, senderConn) {
+    if (msg.type === "JOIN_REQ" && boot.action === "create") {
+      if (lobbyState.players.length < lobbyState.maxPlayers) {
+        lobbyState.players.push({
+          id: msg.id, name: msg.name, color: msg.color, isHost: false, isBot: false, level: 12
+        });
+        renderLobby();
+        broadcastLobby();
+      }
+    } else if (msg.type === "STATE_SYNC") {
+      lobbyState = msg.state;
+      renderLobby();
+    } else if (msg.type === "CHAT") {
+      appendChatLine(msg.sender, msg.text);
+      if (boot.action === "create") {
+        guestConns.forEach(c => { if (c !== senderConn && c.open) c.send(msg); });
+      }
+    } else if (msg.type === "START_NIGHT") {
+      saveAndEnterGame(msg.state);
+    }
+  }
+
+  function broadcastLobby() {
+    if (boot.action !== "create") return;
+    lobbyState.lobbyName = document.getElementById("lobbyNameInput").value || `${boot.playerName}'s Lobby`;
+    lobbyState.lang = document.getElementById("roomLangSelect").value;
+    guestConns.forEach(c => {
+      if (c.open) c.send({ type: "STATE_SYNC", state: lobbyState });
+    });
+  }
+
+  function startNightForAll() {
+    if (boot.action !== "create") return alert("Esperando a que el Host inicie la noche.");
+    broadcastLobby();
+    guestConns.forEach(c => {
+      if (c.open) c.send({ type: "START_NIGHT", state: lobbyState });
+    });
+    saveAndEnterGame(lobbyState);
+  }
+
+  function saveAndEnterGame(finalState) {
+    sessionStorage.setItem(P2P_MATCH_KEY, JSON.stringify({
+      myName: boot.playerName,
+      myColor: selectedColor,
+      isHost: boot.action === "create",
+      lobby: finalState
+    }));
+    window.location.href = "game-p2p.html";
+  }
+
+  /* ---------------- RENDER UI LOBBY ---------------- */
+  function renderLobby() {
+    document.getElementById("privacyToggle").textContent = lobbyState.isPublic ? "(Public Lobby)" : "(Private Lobby)";
+    document.getElementById("lobbyNameInput").value = lobbyState.lobbyName;
+    document.getElementById("maxPlayersSelect").value = lobbyState.maxPlayers;
+    document.getElementById("roomLangSelect").value = lobbyState.lang;
+    document.getElementById("nightLabel").textContent = NIGHT_NAMES[lobbyState.nightIndex];
+    document.getElementById("roomCodeBox").textContent = codeHidden ? "*Code Hidden*" : (lobbyState.roomCode || "...");
+
+    const grid = document.getElementById("slotsGrid");
+    grid.innerHTML = "";
+
+    for (let i = 0; i < lobbyState.maxPlayers; i++) {
+      const p = lobbyState.players[i];
+      const card = document.createElement("div");
+      if (p) {
+        card.className = "p-card" + (p.isHost ? " host" : "");
+        card.innerHTML = `
+          <div class="crown">${p.isHost ? "👑" : (p.isBot ? "🤖" : "✕")}</div>
+          <div class="stars-mini">★★★★☆☆</div>
+          <div class="role-badge">${p.isHost ? "HOST" : (p.isBot ? "BOT AI" : "PLAYER")}</div>
+          <div class="p-name" style="color:${p.color}">${p.name}</div>
+          <div class="xp-bar">LVL ${p.level} • READY</div>
+          <div class="station-tag">- ${STATIONS[i]} -</div>
+          <div class="svg-stage">${buildCharacterSVG(p.color, 78)}</div>
+          ${p.isBot && boot.action === "create" ? `<button class="copy-btn" style="margin-top:6px; background:#ff4455; color:#fff;" onclick="removeBot('${p.id}')">Quitar Bot</button>` : ""}
+        `;
+      } else {
+        card.className = "p-card empty";
+        card.innerHTML = `<div style="font-size:1.5rem; color:#555;">✕</div><div style="font-size:0.75rem; color:#777; margin-top:6px;">Slot #${i + 1} Libre</div>`;
+      }
+      grid.appendChild(card);
+    }
+  }
+
+  /* ---------------- CHAT [TAB] ---------------- */
+  function toggleChat() {
+    const d = document.getElementById("chatDrawer");
+    d.style.display = d.style.display === "flex" ? "none" : "flex";
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Tab") { e.preventDefault(); toggleChat(); }
+  });
+  function appendChatLine(sender, text) {
+    const feed = document.getElementById("chatFeed");
+    const div = document.createElement("div");
+    div.className = "chat-line";
+    div.innerHTML = `<strong>${sender}:</strong> ${text.replace(/</g, "&lt;")}`;
+    feed.appendChild(div);
+    feed.scrollTop = feed.scrollHeight;
+  }
+  function sendLobbyChat() {
+    const inp = document.getElementById("chatInput");
+    const txt = inp.value.trim();
+    if (!txt) return;
+    appendChatLine(boot.playerName, txt);
+    const payload = { type: "CHAT", sender: boot.playerName, text: txt };
+    if (boot.action === "create") guestConns.forEach(c => { if (c.open) c.send(payload); });
+    else if (hostConn && hostConn.open) hostConn.send(payload);
+    inp.value = "";
+  }
+</script>
+</body>
+</html>
