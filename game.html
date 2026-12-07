@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>SHADOW NET // OS & 3D Simulation</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --neon: #00ff66;
+      --neon-dim: rgba(0, 255, 102, 0.25);
+      --bg-dark: #06090c;
+      --panel: #0d131d;
+      --border: #273752;
+      --danger: #ff4455;
+      --warn: #ffcc00;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body, html {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg-dark); color: var(--neon); font-family: 'Courier New', monospace;
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes slideToast {
+      0% { transform: translateX(120%); opacity: 0; }
+      15% { transform: translateX(0); opacity: 1; }
+      85% { transform: translateX(0); opacity: 1; }
+      100% { transform: translateX(120%); opacity: 0; }
+    }
+    @keyframes pulseDanger {
+      0%, 100% { box-shadow: 0 0 0 rgba(255, 68, 85, 0); }
+      50% { box-shadow: 0 0 22px rgba(255, 68, 85, 0.65); }
+    }
+
+    /* HUD 3D */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+    #topBar {
+      position: absolute; top: 12px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      background: rgba(6, 10, 14, 0.82); border: 1px solid var(--neon-dim);
+      padding: 8px 14px; font-size: 0.85rem; border-radius: 4px; backdrop-filter: blur(4px);
+    }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 7px; height: 7px;
+      border: 1px solid var(--neon); border-radius: 50%; transform: translate(-50%, -50%);
+    }
+    #prompt {
+      position: absolute; top: 56%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(5, 8, 12, 0.9); border: 1px solid var(--neon);
+      padding: 6px 12px; font-size: 0.82rem; display: none; border-radius: 3px;
+    }
+    #threatAlert {
+      position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(180, 20, 35, 0.94); color: #fff; border: 1px solid #ff99a3;
+      padding: 10px 22px; font-weight: bold; display: none; border-radius: 4px;
+      animation: pulseDanger 1s infinite;
+    }
+
+    /* Toast de Logros */
+    #achToast {
+      position: fixed; bottom: 24px; right: 20px; z-index: 300;
+      background: #0d151c; border: 1px solid var(--warn); color: #fff;
+      padding: 12px 16px; border-radius: 6px; min-width: 260px; display: none;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.7);
+    }
+    #achToast.show { display: block; animation: slideToast 4s ease forwards; }
+
+    /* Monitor PC & Desktop OS */
+    #pcOverlay {
+      position: fixed; inset: 2.5%; z-index: 40; background: #090d14;
+      border: 3px solid #2b3a54; border-radius: 8px; display: none;
+      flex-direction: column; box-shadow: 0 0 60px rgba(0,0,0,0.95);
+      animation: popIn 0.22s ease-out;
+    }
+    .desktop-bg {
+      flex: 1; position: relative; padding: 14px; overflow: hidden;
+      background: radial-gradient(circle at 20% 20%, #142238, #080c12 70%);
+      display: grid; grid-template-columns: 108px 1fr 290px; gap: 12px;
+    }
+    .icon-col { display: flex; flex-direction: column; gap: 10px; z-index: 2; }
+    .os-icon {
+      background: rgba(15, 23, 36, 0.85); border: 1px solid #273854; color: #cce6ff;
+      padding: 8px 6px; border-radius: 5px; font-size: 0.72rem; text-align: center;
+      cursor: pointer; transition: transform 0.14s, border-color 0.14s, background 0.14s;
+    }
+    .os-icon:hover {
+      transform: translateY(-2px) scale(1.02); border-color: var(--neon);
+      background: rgba(0, 255, 102, 0.12); color: var(--neon);
+    }
+
+    .main-win {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+      display: flex; flex-direction: column; overflow: hidden; animation: popIn 0.2s ease;
+    }
+    .win-top {
+      background: #151f30; padding: 7px 12px; font-size: 0.8rem; color: #dceaff;
+      display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border);
+    }
+    .tab-strip { display: flex; gap: 4px; background: #0b1018; padding: 6px 8px; border-bottom: 1px solid #1c283d; flex-wrap: wrap; }
+    .tab-btn {
+      background: #101724; border: 1px solid #25344f; color: #9ab2d4;
+      padding: 5px 10px; font-size: 0.75rem; cursor: pointer; border-radius: 3px;
+    }
+    .tab-btn.active { background: var(--neon); color: #05080c; border-color: var(--neon); font-weight: bold; }
+
+    .win-body { flex: 1; padding: 14px; overflow-y: auto; font-family: sans-serif; color: #dce5f2; }
+    .secret-link { color: #ff6688; font-weight: bold; text-decoration: underline; cursor: pointer; }
+
+    /* Chat & Tutorial */
+    .chat-box { display: flex; flex-direction: column; height: 100%; gap: 8px; font-family: 'Courier New', monospace; }
+    .chat-feed {
+      flex: 1; background: #070a0f; border: 1px solid #1e2b40; padding: 10px;
+      overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem;
+    }
+    .msg { padding: 6px 9px; border-radius: 4px; background: #101824; border-left: 3px solid #4488ff; }
+    .msg.tut { border-left-color: var(--warn); background: #18160d; color: #ffeaa7; }
+    .msg.p2p { border-left-color: var(--neon); }
+
+    /* VM Panel */
+    .vm-banner {
+      background: #0d1826; border: 1px solid #2b4c7e; padding: 10px; border-radius: 4px;
+      margin-bottom: 10px; font-size: 0.8rem; font-family: 'Courier New', monospace;
+    }
+
+    /* Columna Derecha */
+    .side-col { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+    .box { background: var(--panel); border: 1px solid var(--border); padding: 10px; border-radius: 5px; font-size: 0.76rem; }
+    .code-item { background: #121b29; border-left: 3px solid var(--neon); padding: 4px 7px; margin-top: 4px; }
+
+    /* Barra de Tareas */
+    .taskbar {
+      height: 38px; background: #111826; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 0.78rem;
+    }
+
+    /* Botones e Inputs */
+    button, input, select {
+      background: #0a0f17; border: 1px solid var(--neon); color: var(--neon);
+      padding: 6px 9px; font-family: inherit; font-size: 0.78rem; border-radius: 3px; outline: none;
+    }
+    button { cursor: pointer; font-weight: bold; transition: 0.14s; }
+    button:hover:not(:disabled) { background: var(--neon); color: #05080c; }
+    button:disabled { border-color: #263430; color: #4a6157; cursor: not-allowed; }
+
+    /* Hackeo */
+    #hackModal {
+      position: absolute; inset: 0; background: rgba(130, 0, 15, 0.95); z-index: 65;
+      display: none; flex-direction: column; align-items: center; justify-content: center; color: #fff;
+    }
+    .hack-grid { display: grid; grid-template-columns: repeat(4, 56px); gap: 8px; margin: 14px 0; }
+    .h-node { width: 56px; height: 56px; border: 2px solid #ff7788; display: flex; align-items: center; justify-content: center; font-weight: bold; cursor: pointer; }
+    .h-node.lit { background: var(--warn); color: #000; }
+    .h-node.done { background: var(--neon); color: #000; }
+
+    /* Menú Contextual Clic Derecho Custom */
+    #ctxMenu {
+      position: fixed; z-index: 250; background: #0c121c; border: 1px solid var(--neon);
+      border-radius: 5px; padding: 5px; display: none; flex-direction: column; min-width: 190px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.85); animation: popIn 0.12s ease;
+    }
+    .ctx-item {
+      padding: 7px 10px; font-size: 0.78rem; color: #d8e8ff; cursor: pointer; border-radius: 3px;
+    }
+    .ctx-item:hover { background: var(--neon); color: #05080c; font-weight: bold; }
+
+    /* Overlay Estilo Steam (Shift + Tab) */
+    #steamOverlay {
+      position: fixed; inset: 0; z-index: 200; background: rgba(7, 11, 18, 0.92);
+      backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .steam-card {
+      width: 100%; max-width: 760px; max-height: 85vh; background: #0c121d;
+      border: 1px solid #38527a; border-radius: 8px; display: flex; flex-direction: column;
+      overflow: hidden; animation: popIn 0.18s ease;
+    }
+    .steam-head {
+      background: #141f33; padding: 12px 16px; display: flex; justify-content: space-between;
+      align-items: center; border-bottom: 1px solid #2b3f5e;
+    }
+    .steam-tabs { display: flex; gap: 6px; padding: 10px 16px; background: #090e17; border-bottom: 1px solid #1e2c42; }
+    .steam-content { padding: 16px; overflow-y: auto; flex: 1; font-size: 0.82rem; color: #dce6f5; }
+    .friend-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #111a29; border: 1px solid #243652; padding: 10px 12px; border-radius: 4px; margin-bottom: 8px;
+    }
+    .ach-card {
+      background: #101826; border: 1px solid #24344d; padding: 9px 12px; border-radius: 4px;
+      margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .ach-card.unlocked { border-color: var(--warn); background: #191810; }
+
+    /* Pantalla Final */
+    #endScreen {
+      position: fixed; inset: 0; z-index: 350; background: #040507;
+      display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="topBar">
+      <div>Jugador: <strong id="hudName">-</strong> | Hora: <strong id="hudTime">9:00 PM</strong></div>
+      <div>P2P: <strong id="hudP2P">Solo</strong> | Códigos: <strong id="hudCodes">0/8</strong> | D-Coins: <strong id="hudCoins">30</strong></div>
+      <div>Overlay: <strong>[Shift + Tab]</strong> | Clic Der: <strong>Menú</strong></div>
+    </div>
+    <div id="crosshair"></div>
+    <div id="prompt">[E] Interactuar</div>
+    <div id="threatAlert">⚠️ ¡INTRUSO EN LA PUERTA PRINCIPAL! CIERRA CON LLAVE</div>
+  </div>
+
+  <!-- Toast Logro -->
+  <div id="achToast">
+    <div style="color:var(--warn); font-size:0.72rem; font-weight:bold;">🏆 LOGRO DESBLOQUEADO</div>
+    <div id="achToastTitle" style="font-weight:bold; margin-top:2px;">-</div>
+    <div id="achToastDesc" style="font-size:0.75rem; color:#ccc;">-</div>
+  </div>
+
+  <!-- Monitor OS -->
+  <div id="pcOverlay">
+    <div class="win-top">
+      <span><strong>ShadowOS v4.2</strong> — Entorno Ficticio Censurado (Stream-Safe)</span>
+      <button onclick="exitPC()" style="border-color:var(--danger); color:var(--danger);">[ESC] Salir del PC</button>
+    </div>
+
+    <div class="desktop-bg">
+      <!-- Íconos de Escritorio -->
+      <div class="icon-col">
+        <div class="os-icon" onclick="switchOSTab('browser')">🌐<br>Browser</div>
+        <div class="os-icon" onclick="switchOSTab('vm')">🖥️<br>VirtuVM<br>(P2P/Net)</div>
+        <div class="os-icon" onclick="switchOSTab('chat')">💬<br>Chat &amp;<br>Tutorial</div>
+        <div class="os-icon" onclick="switchOSTab('casino')">🎰<br>Minar &amp;<br>Casino</div>
+        <div class="os-icon" onclick="switchOSTab('logs')">🏆<br>Logros</div>
+      </div>
+
+      <!-- Ventana Principal OS -->
+      <div class="main-win">
+        <div class="tab-strip">
+          <button id="tab-browser" class="tab-btn active" onclick="switchOSTab('browser')">Navegador</button>
+          <button id="tab-vm" class="tab-btn" onclick="switchOSTab('vm')">VM / PC Remota</button>
+          <button id="tab-chat" class="tab-btn" onclick="switchOSTab('chat')">Chat &amp; Tutorial</button>
+          <button id="tab-casino" class="tab-btn" onclick="switchOSTab('casino')">Minar / Casino</button>
+          <button id="tab-logs" class="tab-btn" onclick="switchOSTab('logs')">Logros</button>
+        </div>
+        <div id="osViewport" class="win-body"></div>
+      </div>
+
+      <!-- Columna Derecha: Códigos & Mejoras -->
+      <div class="side-col">
+        <div class="box">
+          <strong>🔑 CÓDIGOS (<span id="codeCount">0</span>/8)</strong>
+          <div id="codeList"></div>
+        </div>
+        <div class="box">
+          <strong>🛒 TIENDA</strong>
+          <button id="btnShopLock" style="width:100%; margin-top:6px;" onclick="buyUpgrade('remoteLock', 35)">Seguro Remoto (35 DC)</button>
+          <button id="btnShopMiner" style="width:100%; margin-top:6px;" onclick="buyUpgrade('minerBoost', 45)">Turbo Minería (45 DC)</button>
+        </div>
+        <div class="box">
+          <strong>⚡ ACCIONES RÁPIDAS</strong>
+          <button style="width:100%; margin-top:6px;" onclick="toggleDoor()">Alternar Seguro Puerta</button>
+          <button style="width:100%; margin-top:6px;" onclick="saveProgress()">Guardar Partida</button>
+        </div>
+      </div>
+
+      <!-- Modal Hackeo -->
+      <div id="hackModal">
+        <h3>⚠️ ATAQUE DE RASTREO ACTIVO</h3>
+        <p>Pulsa los nodos dorados en orden (<span id="hackTimer">9</span>s)</p>
+        <div id="hackGrid" class="hack-grid"></div>
+      </div>
+    </div>
+
+    <div class="taskbar">
+      <span>● ShadowOS Activo | Modo Stream-Safe: <strong id="osSafeLabel">ON</strong></span>
+      <span id="osClock">9:00 PM</span>
+    </div>
+  </div>
+
+  <!-- Menú Contextual Clic Derecho Custom -->
+  <div id="ctxMenu">
+    <div class="ctx-item" onclick="ctxAction('vm')">🖥️ Abrir VirtuVM (PC/P2P)</div>
+    <div class="ctx-item" onclick="ctxAction('source')">📄 Ver Código Fuente Web</div>
+    <div class="ctx-item" onclick="ctxAction('door')">🔒 Alternar Seguro Puerta</div>
+    <div class="ctx-item" onclick="ctxAction('steam')">🎮 Abrir Overlay [Shift+Tab]</div>
+    <div class="ctx-item" onclick="ctxAction('save')">💾 Guardar en localStorage</div>
+  </div>
+
+  <!-- Overlay Tipo Steam (Shift + Tab) -->
+  <div id="steamOverlay">
+    <div class="steam-card">
+      <div class="steam-head">
+        <strong>SHADOW OVERLAY — [SHIFT + TAB]</strong>
+        <button onclick="toggleSteamOverlay(false)" style="border-color:var(--danger); color:var(--danger);">Cerrar</button>
+      </div>
+      <div class="steam-tabs">
+        <button id="sTab-friends" class="tab-btn active" onclick="renderSteamTab('friends')">Amigos P2P</button>
+        <button id="sTab-gamepad" class="tab-btn" onclick="renderSteamTab('gamepad')">Ajuste de Mandos</button>
+        <button id="sTab-ach" class="tab-btn" onclick="renderSteamTab('ach')">Logros</button>
+      </div>
+      <div id="steamBody" class="steam-content"></div>
+    </div>
+  </div>
+
+  <!-- Pantalla Final -->
+  <div id="endScreen">
+    <h1 id="endTitle">FIN DE PARTIDA</h1>
+    <p id="endDesc" style="max-width:520px; color:#ccc;"></p>
+    <button onclick="location.href='index.html'">Volver al Menú</button>
+  </div>
+
+<script>
+  const SAVE_KEY = "shadownet_save_v2";
+  const MP_KEY = "shadownet_mp_v2";
+  const SETTINGS_KEY = "shadownet_settings_v2";
+  const ACH_KEY = "shadownet_ach_v2";
+
+  const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{"sensitivity":1,"streamerSafe":true,"gamepadDeadzone":0.2}');
+  const mpConfig = JSON.parse(sessionStorage.getItem(MP_KEY) || '{"enabled":false,"role":"solo"}');
+
+  let state = JSON.parse(localStorage.getItem(SAVE_KEY) || JSON.stringify({
+    player: "Anon",
+    hourIndex: 0,
+    coins: 30,
+    codesFound: [],
+    upgrades: { remoteLock: false, minerBoost: false },
+    doorLocked: false,
+    powerOn: true,
+    vmConnectedToPeer: false
+  }));
+
+  let unlockedAch = JSON.parse(localStorage.getItem(ACH_KEY) || "[]");
+
+  const ACHIEVEMENTS = [
+    { id: "first_code", title: "Primera Pista", desc: "Encuentra tu primer código oculto." },
+    { id: "p2p_link", title: "Enlace P2P", desc: "Conéctate con otro jugador en multijugador." },
+    { id: "vm_bridge", title: "Máquina Virtual", desc: "Monta o enlaza una sesión en VirtuVM." },
+    { id: "high_roller", title: "Suerte del Motel", desc: "Acumula 75 o más D-Coins." },
+    { id: "master_8", title: "Deuda Saldada", desc: "Consigue los 8 códigos y gana la partida." }
+  ];
+
+  function unlockAchievement(id) {
+    if (unlockedAch.includes(id)) return;
+    unlockedAch.push(id);
+    localStorage.setItem(ACH_KEY, JSON.stringify(unlockedAch));
+    const info = ACHIEVEMENTS.find(a => a.id === id);
+    if (!info) return;
+    const toast = document.getElementById("achToast");
+    document.getElementById("achToastTitle").textContent = info.title;
+    document.getElementById("achToastDesc").textContent = info.desc;
+    toast.classList.remove("show");
+    void toast.offsetWidth;
+    toast.classList.add("show");
+  }
+
+  const HOURS = ["9:00 PM", "10:00 PM", "11:00 PM", "12:00 AM", "1:00 AM", "2:00 AM", "3:00 AM", "4:00 AM", "5:00 AM", "6:00 AM"];
+  const CODES = ["COD-01-ALPHA", "COD-02-CAT", "COD-03-TOAST", "COD-04-PASTRY", "COD-05-SIGNAL", "COD-06-META", "COD-07-VAULT", "COD-08-OMEGA"];
+
+  const SITES = [
+    {
+      name: "net://hub-ficticio.sim/inicio",
+      html: `<h3>Directorio Simulado</h3><p>Explora las páginas y revisa su <strong>Código Fuente</strong> para reunir los <strong>8 códigos</strong>.</p><p><span class="secret-link" onclick="claimCode(0)">[Desencriptar enlace oculto #01]</span></p>`,
+      src: `<!-- HUB PRINCIPAL -->\n<script>const hiddenKey = "${CODES[5]}";<\/script>\n<button onclick="claimCode(5)">Extraer ${CODES[5]}</button>`
+    },
+    {
+      name: "net://archivos-felinos.sim/expediente",
+      html: `<h3>Expediente Felino</h3><p>Gatos observando la red local del motel.</p><p><span class="secret-link" onclick="claimCode(1)">[Descargar paquete .fetch felino]</span></p>`,
+      src: `<!-- ARCHIVO FELINO LIMPIO -->`
+    },
+    {
+      name: "net://subasta-objetos.sim/lote-09",
+      html: `<h3>Subasta de Objetos Raros</h3><p>Lámpara de señal parpadeante. Revisa el código fuente.</p>`,
+      src: `<!-- LOTE 09 -->\n<button onclick="claimCode(2)">Validar sello ${CODES[2]}</button>`
+    },
+    {
+      name: "net://recetas-raras.sim/pastel-bot",
+      html: `<h3>Recetas Pastel Bot</h3><p>Receta apta para todo público: azúcar, harina y <span class="secret-link" onclick="claimCode(3)">chispas de código</span>.</p>`,
+      src: `<!-- RECETA SEGURA -->`
+    },
+    {
+      name: "net://foros-mitos.sim/senales",
+      html: `<h3>Foro de Señales</h3><p>Estática en la red nocturna.</p><p><span class="secret-link" onclick="claimCode(4)">[Sintonizar señal]</span></p>`,
+      src: `<!-- SEÑAL -->\n<button onclick="claimCode(6)">Capturar ${CODES[6]}</button>`
+    },
+    {
+      name: "net://nodo-final.sim/llave",
+      html: `<h3>Nodo Final</h3><p>Revisa el código fuente para obtener la última llave.</p>`,
+      src: `<!-- LLAVE FINAL -->\n<button onclick="claimCode(7)">Obtener ${CODES[7]}</button>`
+    }
+  ];
+
+  const chatHistory = [
+    { kind: "tut", sender: "Guía Tutorial", text: "Tip 1: Acércate al escritorio y pulsa [E] para abrir ShadowOS." },
+    { kind: "tut", sender: "Guía Tutorial", text: "Tip 2: Busca códigos en enlaces ocultos o en el botón 'Código Fuente', y usa VirtuVM en P2P." },
+    { kind: "tut", sender: "Guía Tutorial", text: "Tip 3: Pulsa [Shift + Tab] para abrir el Overlay estilo Steam con Amigos P2P, Mandos y Logros." }
+  ];
+
+  /* ---------------- P2P (PEERJS) ---------------- */
+  let peer = null, conn = null, remoteMesh = null, remotePeerName = "Compañero P2P";
+
+  function initP2P() {
+    if (!mpConfig.enabled) return;
+    document.getElementById("hudP2P").textContent = "Conectando...";
+    peer = new Peer(mpConfig.myPeerId || undefined);
+    peer.on("open", () => {
+      if (mpConfig.role === "guest" && mpConfig.targetPeerId) {
+        conn = peer.connect(mpConfig.targetPeerId);
+        bindConn();
+      }
+    });
+    peer.on("connection", (incoming) => {
+      conn = incoming;
+      bindConn();
+    });
+  }
+
+  function bindConn() {
+    conn.on("open", () => {
+      document.getElementById("hudP2P").textContent = "P2P Conectado";
+      unlockAchievement("p2p_link");
+      conn.send({ type: "HELLO", name: state.player });
+    });
+    conn.on("data", (d) => {
+      if (d.type === "HELLO" && d.name) remotePeerName = d.name;
+      if (d.type === "POS" && remoteMesh) {
+        remoteMesh.visible = true;
+        remoteMesh.position.set(d.x, 0.9, d.z);
+        remoteMesh.rotation.y = d.ry;
+      }
+      if (d.type === "WORLD") {
+        state.doorLocked = d.doorLocked;
+        state.powerOn = d.powerOn;
+        if (d.codesFound.length > state.codesFound.length) state.codesFound = d.codesFound;
+        applyRoomVisuals();
+        refreshHUD();
+      }
+      if (d.type === "CHAT") {
+        chatHistory.push({ kind: "p2p", sender: d.sender || remotePeerName, text: d.text });
+        if (currentTab === "chat") renderTabContent();
+      }
+      if (d.type === "VM_PING") {
+        state.vmConnectedToPeer = true;
+        unlockAchievement("vm_bridge");
+        chatHistory.push({ kind: "p2p", sender: "VirtuVM", text: `${d.sender} enlazó su VM contigo.` });
+        if (currentTab === "vm" || currentTab === "chat") renderTabContent();
+      }
+    });
+  }
+
+  function syncWorld() {
+    if (conn && conn.open) {
+      conn.send({ type: "WORLD", doorLocked: state.doorLocked, powerOn: state.powerOn, codesFound: state.codesFound });
+    }
+  }
+
+  /* ---------------- ESCENA 3D (THREE.JS) ---------------- */
+  let scene, camera, renderer, roomLight, doorObj, fuseObj;
+  let keys = {}, yaw = 0, pitch = 0, pcOpen = false, steamOpen = false, gameEnded = false;
+
+  function init3D() {
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 100);
+    camera.position.set(0, 1.6, 2);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    roomLight = new THREE.PointLight(0xdff9ec, 1.3, 14);
+    roomLight.position.set(0, 2.7, 0);
+    scene.add(roomLight);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0x171b21 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x222936, side: THREE.DoubleSide });
+    const w1 = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat); w1.position.set(0, 1.7, -3.5); scene.add(w1);
+    const w2 = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat); w2.position.set(0, 1.7, 3.5); scene.add(w2);
+    const w3 = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat); w3.rotation.y = Math.PI / 2; w3.position.set(-4, 1.7, 0); scene.add(w3);
+    const w4 = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat); w4.rotation.y = -Math.PI / 2; w4.position.set(4, 1.7, 0); scene.add(w4);
+
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 0.9), new THREE.MeshStandardMaterial({ color: 0x3b281c }));
+    desk.position.set(0, 0.4, -2.8); scene.add(desk);
+
+    doorObj = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.3, 0.15), new THREE.MeshStandardMaterial({ color: 0x772222 }));
+    doorObj.position.set(0, 1.15, 3.4); scene.add(doorObj);
+
+    fuseObj = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.6, 0.5), new THREE.MeshStandardMaterial({ color: 0x3377dd }));
+    fuseObj.position.set(-3.9, 1.5, 0); scene.add(fuseObj);
+
+    remoteMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.7, 12), new THREE.MeshStandardMaterial({ color: 0x00ccff }));
+    remoteMesh.visible = false; scene.add(remoteMesh);
+
+    renderer.domElement.addEventListener("click", () => {
+      hideCtxMenu();
+      if (!pcOpen && !steamOpen && !gameEnded) renderer.domElement.requestPointerLock();
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement === renderer.domElement && !pcOpen && !steamOpen) {
+        const s = (settings.sensitivity || 1) * 0.002;
+        yaw -= e.movementX * s;
+        pitch = Math.max(-1.2, Math.min(1.2, pitch - e.movementY * s));
+        camera.rotation.order = "YXZ";
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch;
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (e.shiftKey && e.code === "Tab") {
+        e.preventDefault();
+        toggleSteamOverlay();
+        return;
+      }
+      if (e.code === "KeyE" && !pcOpen && !steamOpen && !gameEnded) interact3D();
+      if (e.code === "Escape" && pcOpen) exitPC();
+    });
+
+    document.addEventListener("keyup", (e) => { keys[e.code] = false; });
+    loop3D();
+  }
+
+  function pollGamepad(moveVec) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = pads[0];
+    if (!gp) return;
+    const dz = settings.gamepadDeadzone || 0.2;
+    const lx = Math.abs(gp.axes[0]) > dz ? gp.axes[0] : 0;
+    const ly = Math.abs(gp.axes[1]) > dz ? gp.axes[1] : 0;
+    const rx = Math.abs(gp.axes[2]) > dz ? gp.axes[2] : 0;
+    moveVec.x += lx;
+    moveVec.z += ly;
+    yaw -= rx * 0.035 * (settings.sensitivity || 1);
+    camera.rotation.order = "YXZ";
+    camera.rotation.y = yaw;
+    if (gp.buttons[0] && gp.buttons[0].pressed && !pcOpen && !steamOpen) interact3D();
+  }
+
+  function nearTarget3D() {
+    if (camera.position.distanceTo(new THREE.Vector3(0, 1.6, -2.2)) < 1.6) return "PC";
+    if (camera.position.distanceTo(new THREE.Vector3(0, 1.6, 2.8)) < 1.7) return "DOOR";
+    if (camera.position.distanceTo(new THREE.Vector3(-3.3, 1.6, 0)) < 1.6) return "FUSE";
+    return null;
+  }
+
+  function interact3D() {
+    const t = nearTarget3D();
+    if (t === "PC") {
+      if (!state.powerOn) return alert("Sin luz. Ve a la caja de fusibles (pared izquierda).");
+      openPC();
+    } else if (t === "DOOR") {
+      toggleDoor();
+    } else if (t === "FUSE") {
+      state.powerOn = true;
+      applyRoomVisuals();
+      syncWorld();
+    }
+  }
+
+  function toggleDoor() {
+    state.doorLocked = !state.doorLocked;
+    applyRoomVisuals();
+    syncWorld();
+  }
+
+  function applyRoomVisuals() {
+    roomLight.intensity = state.powerOn ? 1.3 : 0.05;
+    doorObj.material.color.setHex(state.doorLocked ? 0x1b6633 : 0x772222);
+  }
+
+  function loop3D() {
+    requestAnimationFrame(loop3D);
+    if (!pcOpen && !steamOpen && !gameEnded) {
+      const move = new THREE.Vector3();
+      if (keys["KeyW"]) move.z -= 1;
+      if (keys["KeyS"]) move.z += 1;
+      if (keys["KeyA"]) move.x -= 1;
+      if (keys["KeyD"]) move.x += 1;
+      pollGamepad(move);
+
+      if (move.lengthSq() > 0) {
+        move.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        camera.position.x = Math.max(-3.4, Math.min(3.4, camera.position.x + move.x * 0.06));
+        camera.position.z = Math.max(-2.1, Math.min(2.9, camera.position.z + move.z * 0.06));
+      }
+
+      const t = nearTarget3D();
+      const pr = document.getElementById("prompt");
+      if (t === "PC") { pr.style.display = "block"; pr.textContent = "[E] Abrir ShadowOS"; }
+      else if (t === "DOOR") { pr.style.display = "block"; pr.textContent = state.doorLocked ? "[E] Quitar Seguro" : "[E] Echar Seguro"; }
+      else if (t === "FUSE") { pr.style.display = "block"; pr.textContent = "[E] Reiniciar Fusibles"; }
+      else pr.style.display = "none";
+
+      if (conn && conn.open) {
+        conn.send({ type: "POS", x: camera.position.x, z: camera.position.z, ry: yaw });
+      }
+    }
+    renderer.render(scene, camera);
+  }
+
+  /* ---------------- OS: PESTAÑAS, BROWSER, VM, CHAT, CASINO ---------------- */
+  let currentTab = "browser";
+  let currentSiteIdx = 0;
+
+  function openPC() {
+    pcOpen = true;
+    document.exitPointerLock();
+    document.getElementById("pcOverlay").style.display = "flex";
+    renderTabContent();
+    refreshHUD();
+  }
+
+  function exitPC() {
+    pcOpen = false;
+    document.getElementById("pcOverlay").style.display = "none";
+    if (!steamOpen && !gameEnded) renderer.domElement.requestPointerLock();
+  }
+
+  function switchOSTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    const el = document.getElementById("tab-" + tab);
+    if (el) el.classList.add("active");
+    renderTabContent();
+  }
+
+  function renderTabContent(forceSource = false) {
+    const vp = document.getElementById("osViewport");
+
+    if (currentTab === "browser") {
+      const site = SITES[currentSiteIdx];
+      vp.innerHTML = `
+        <div style="display:flex; gap:6px; margin-bottom:10px;">
+          <select id="sitePick" style="flex:1;" onchange="currentSiteIdx=parseInt(this.value); renderTabContent();">
+            ${SITES.map((s, i) => `<option value="${i}" ${i===currentSiteIdx?"selected":""}>${s.name}</option>`).join("")}
+          </select>
+          <button onclick="renderTabContent(true)">Código Fuente</button>
+        </div>
+        ${forceSource
+          ? `<pre style="background:#05080c; padding:10px; border:1px solid #263854; color:#00ff66; white-space:pre-wrap;">${site.src.replace(/</g,"&lt;")}</pre>`
+          : site.html}
+      `;
+    } else if (currentTab === "vm") {
+      vp.innerHTML = `
+        <div class="vm-banner">
+          <div><strong>VirtuVM Sandbox</strong> — Entorno aislado para montar VM o enlazar PC P2P</div>
+          <div style="margin-top:6px;">Estado de enlace: <strong>${state.vmConnectedToPeer ? "ENLAZADA (Remoto/P2P)" : "LOCAL AISLADA"}</strong></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button onclick="mountVM()">⚡ Montar / Enlazar VM en P2P</button>
+          <button onclick="currentTab='browser'; switchOSTab('browser');">🌐 Entrar a Red Simulada desde VM</button>
+        </div>
+        <p style="font-size:0.82rem; color:#a8bddb;">En modo multijugador P2P, enlazar la VM notifica a tu compañero y desbloquea el logro <em>Máquina Virtual</em>.</p>
+      `;
+    } else if (currentTab === "chat") {
+      vp.innerHTML = `
+        <div class="chat-box">
+          <div class="chat-feed" id="chatFeed">
+            ${chatHistory.map(m => `<div class="msg ${m.kind}"><strong>[${m.sender}]:</strong> ${m.text}</div>`).join("")}
+          </div>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="chatInput" placeholder="Escribe un mensaje al compañero P2P..." style="flex:1;">
+            <button onclick="sendChatMsg()">Enviar</button>
+          </div>
+        </div>
+      `;
+      const feed = document.getElementById("chatFeed");
+      if (feed) feed.scrollTop = feed.scrollHeight;
+    } else if (currentTab === "casino") {
+      vp.innerHTML = `
+        <h3>Minería &amp; Ruleta de D-Coins</h3>
+        <p>Balance actual: <strong>${state.coins} D-Coins</strong></p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button onclick="mineDC()">⛏️ Minar (+${state.upgrades.minerBoost?12:6} DC)</button>
+          <button onclick="betDC()">🎰 Apostar 10 DC (45% x2.5)</button>
+        </div>
+      `;
+    } else if (currentTab === "logs") {
+      vp.innerHTML = `
+        <h3>Logros (${unlockedAch.length}/${ACHIEVEMENTS.length})</h3>
+        ${ACHIEVEMENTS.map(a => {
+          const ok = unlockedAch.includes(a.id);
+          return `<div class="ach-card ${ok?"unlocked":""}"><div><strong>${a.title}</strong><div style="font-size:0.74rem; color:#9ab;">${a.desc}</div></div><span>${ok?"✅":"🔒"}</span></div>`;
+        }).join("")}
+      `;
+    }
+  }
+
+  function mountVM() {
+    state.vmConnectedToPeer = true;
+    unlockAchievement("vm_bridge");
+    if (conn && conn.open) conn.send({ type: "VM_PING", sender: state.player });
+    renderTabContent();
+  }
+
+  function sendChatMsg() {
+    const inp = document.getElementById("chatInput");
+    if (!inp) return;
+    const txt = inp.value.trim();
+    if (!txt) return;
+    chatHistory.push({ kind: "p2p", sender: state.player, text: txt });
+    if (conn && conn.open) conn.send({ type: "CHAT", sender: state.player, text: txt });
+    inp.value = "";
+    renderTabContent();
+  }
+
+  function mineDC() {
+    state.coins += state.upgrades.minerBoost ? 12 : 6;
+    if (state.coins >= 75) unlockAchievement("high_roller");
+    refreshHUD();
+    renderTabContent();
+  }
+
+  function betDC() {
+    if (state.coins < 10) return alert("Necesitas al menos 10 D-Coins.");
+    state.coins -= 10;
+    if (Math.random() < 0.45) state.coins += 25;
+    if (state.coins >= 75) unlockAchievement("high_roller");
+    refreshHUD();
+    renderTabContent();
+  }
+
+  function claimCode(idx) {
+    const c = CODES[idx];
+    if (!state.codesFound.includes(c)) {
+      state.codesFound.push(c);
+      unlockAchievement("first_code");
+      saveProgress();
+      syncWorld();
+      refreshHUD();
+      if (state.codesFound.length >= 8) {
+        unlockAchievement("master_8");
+        endMatch(true, "¡Reuniste los 8 códigos y saldaste tu deuda antes de las 6:00 AM!");
+      }
+    }
+  }
+
+  function buyUpgrade(key, cost) {
+    if (state.coins < cost || state.upgrades[key]) return;
+    state.coins -= cost;
+    state.upgrades[key] = true;
+    saveProgress();
+    refreshHUD();
+  }
+
+  function saveProgress() {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  }
+
+  /* ---------------- CLIC DERECHO CUSTOM ---------------- */
+  const ctxMenu = document.getElementById("ctxMenu");
+  document.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (gameEnded) return;
+    ctxMenu.style.left = Math.min(innerWidth - 210, e.clientX) + "px";
+    ctxMenu.style.top = Math.min(innerHeight - 180, e.clientY) + "px";
+    ctxMenu.style.display = "flex";
+  });
+  document.addEventListener("click", (e) => {
+    if (!ctxMenu.contains(e.target)) hideCtxMenu();
+  });
+  function hideCtxMenu() { ctxMenu.style.display = "none"; }
+
+  function ctxAction(act) {
+    hideCtxMenu();
+    if (act === "vm") { if (!pcOpen) openPC(); switchOSTab("vm"); }
+    if (act === "source") { if (!pcOpen) openPC(); switchOSTab("browser"); renderTabContent(true); }
+    if (act === "door") toggleDoor();
+    if (act === "steam") toggleSteamOverlay(true);
+    if (act === "save") saveProgress();
+  }
+
+  /* ---------------- OVERLAY TIPO STEAM (SHIFT + TAB) ---------------- */
+  function toggleSteamOverlay(forceState) {
+    steamOpen = typeof forceState === "boolean" ? forceState : !steamOpen;
+    document.getElementById("steamOverlay").style.display = steamOpen ? "flex" : "none";
+    if (steamOpen) {
+      document.exitPointerLock();
+      renderSteamTab("friends");
+    } else if (!pcOpen && !gameEnded) {
+      renderer.domElement.requestPointerLock();
+    }
+  }
+
+  function renderSteamTab(tab) {
+    ["friends", "gamepad", "ach"].forEach(t => {
+      const btn = document.getElementById("sTab-" + t);
+      if (btn) btn.classList.toggle("active", t === tab);
+    });
+    const body = document.getElementById("steamBody");
+
+    if (tab === "friends") {
+      const online = conn && conn.open;
+      body.innerHTML = `
+        <h3>Lista de Amigos / Conexión P2P</h3>
+        <div class="friend-row">
+          <div>
+            <strong>${online ? remotePeerName : "Sin compañero conectado"}</strong>
+            <div style="font-size:0.74rem; color:#8fa8cc;">Rol local: ${mpConfig.role || "solo"}</div>
+          </div>
+          <span style="color:${online?"var(--neon)":"var(--warn)"};">${online?"● EN LÍNEA (P2P)":"○ DESCONECTADO"}</span>
+        </div>
+      `;
+    } else if (tab === "gamepad") {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = pads[0];
+      body.innerHTML = `
+        <h3>Ajuste de Mandos (Gamepad API)</h3>
+        <p>Mando detectado: <strong>${pad ? pad.id : "Ninguno (Conecta un mando y pulsa un botón)"}</strong></p>
+        <label>Sensibilidad: <span id="gSensVal">${settings.sensitivity || 1.0}</span></label><br>
+        <input type="range" min="0.3" max="2.5" step="0.1" value="${settings.sensitivity || 1.0}"
+               onchange="settings.sensitivity=parseFloat(this.value); document.getElementById('gSensVal').textContent=this.value; localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));"><br><br>
+        <label>Zona muerta (Deadzone): <span id="gDzVal">${settings.gamepadDeadzone || 0.2}</span></label><br>
+        <input type="range" min="0.05" max="0.5" step="0.05" value="${settings.gamepadDeadzone || 0.2}"
+               onchange="settings.gamepadDeadzone=parseFloat(this.value); document.getElementById('gDzVal').textContent=this.value; localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));">
+      `;
+    } else if (tab === "ach") {
+      body.innerHTML = `
+        <h3>Logros (${unlockedAch.length}/${ACHIEVEMENTS.length})</h3>
+        ${ACHIEVEMENTS.map(a => {
+          const ok = unlockedAch.includes(a.id);
+          return `<div class="ach-card ${ok?"unlocked":""}"><div><strong>${a.title}</strong><div style="font-size:0.74rem; color:#9ab;">${a.desc}</div></div><span>${ok?"🏆":"🔒"}</span></div>`;
+        }).join("")}
+      `;
+    }
+  }
+
+  /* ---------------- HACKEO, RELOJ Y AMENAZAS ---------------- */
+  function startHackEvent() {
+    if (!state.powerOn || gameEnded) return;
+    if (!pcOpen) openPC();
+    const modal = document.getElementById("hackModal");
+    const grid = document.getElementById("hackGrid");
+    modal.style.display = "flex";
+    grid.innerHTML = "";
+    const seq = [];
+    while (seq.length < 4) { const r = Math.floor(Math.random() * 12); if (!seq.includes(r)) seq.push(r); }
+    let step = 0;
+
+    for (let i = 0; i < 12; i++) {
+      const node = document.createElement("div");
+      node.className = "h-node";
+      const idx = seq.indexOf(i);
+      if (idx !== -1) { node.classList.add("lit"); node.textContent = idx + 1; }
+      node.onclick = () => {
+        if (i === seq[step]) {
+          node.classList.remove("lit"); node.classList.add("done"); step++;
+          if (step === 4) { clearInterval(iv); modal.style.display = "none"; state.coins += 10; refreshHUD(); }
+        }
+      };
+      grid.appendChild(node);
+    }
+
+    let left = 9;
+    document.getElementById("hackTimer").textContent = left;
+    const iv = setInterval(() => {
+      left--;
+      document.getElementById("hackTimer").textContent = left;
+      if (left <= 0) {
+        clearInterval(iv); modal.style.display = "none";
+        state.powerOn = false; applyRoomVisuals(); syncWorld(); exitPC();
+      }
+    }, 1000);
+  }
+
+  function refreshHUD() {
+    const hStr = HOURS[state.hourIndex] || "6:00 AM";
+    document.getElementById("hudName").textContent = state.player;
+    document.getElementById("hudTime").textContent = hStr;
+    document.getElementById("osClock").textContent = hStr;
+    document.getElementById("osSafeLabel").textContent = settings.streamerSafe ? "ON" : "OFF";
+    document.getElementById("hudCodes").textContent = `${state.codesFound.length}/8`;
+    document.getElementById("hudCoins").textContent = state.coins;
+    document.getElementById("codeCount").textContent = state.codesFound.length;
+    document.getElementById("codeList").innerHTML = state.codesFound.map(c => `<div class="code-item">${c}</div>`).join("");
+    document.getElementById("btnShopLock").disabled = state.upgrades.remoteLock;
+    document.getElementById("btnShopMiner").disabled = state.upgrades.minerBoost;
+  }
+
+  function endMatch(win, reason) {
+    gameEnded = true;
+    document.exitPointerLock();
+    document.getElementById("pcOverlay").style.display = "none";
+    document.getElementById("steamOverlay").style.display = "none";
+    document.getElementById("endScreen").style.display = "flex";
+    document.getElementById("endTitle").textContent = win ? "VICTORIA" : "GAME OVER";
+    document.getElementById("endDesc").textContent = reason;
+    if (win) localStorage.removeItem(SAVE_KEY);
+  }
+
+  setInterval(() => {
+    if (gameEnded) return;
+    state.hourIndex++;
+    saveProgress();
+    refreshHUD();
+    if (state.hourIndex >= HOURS.length - 1) endMatch(false, "Llegaron las 6:00 AM sin completar los 8 códigos.");
+  }, 40000);
+
+  setInterval(() => {
+    if (gameEnded) return;
+    if (Math.random() < 0.5) {
+      document.getElementById("threatAlert").style.display = "block";
+      setTimeout(() => {
+        document.getElementById("threatAlert").style.display = "none";
+        if (!state.doorLocked && !gameEnded) endMatch(false, "No aseguraste la puerta principal a tiempo.");
+      }, 12000);
+    } else {
+      startHackEvent();
+    }
+  }, 24000);
+
+  init3D();
+  initP2P();
+  applyRoomVisuals();
+  refreshHUD();
+</script>
+</body>
+</html>
