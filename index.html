@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>SHADOW NET // Online Multiplayer</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070b09' stroke='%2300ff66' stroke-width='4'/%3E%3Ccircle cx='32' cy='28' r='12' fill='none' stroke='%2300ff66' stroke-width='3'/%3E%3Ccircle cx='28' cy='27' r='2.5' fill='%2300ff66'/%3E%3Ccircle cx='36' cy='27' r='2.5' fill='%2300ff66'/%3E%3Cpath d='M18 48c3-7 9-10 14-10s11 3 14 10' fill='none' stroke='%236e3aff' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --neon: #00ff66;
+      --purple: #6e3aff;
+      --bg: #040507;
+      --panel: #090b10;
+      --danger: #ff4455;
+      --warn: #ffcc00;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0; min-height: 100vh;
+      background: radial-gradient(circle at 75% 25%, #0e1613, var(--bg) 68%);
+      color: #fff; font-family: 'Courier New', monospace;
+      display: flex; justify-content: space-between; padding: 28px 36px; overflow-x: hidden;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Columna Izquierda */
+    .left-col { width: 395px; display: flex; flex-direction: column; gap: 12px; z-index: 2; animation: fadeSlide 0.25s ease; }
+    .logo-box { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+    .brand-svg {
+      width: 58px; height: 58px; flex-shrink: 0;
+      filter: drop-shadow(0 0 10px rgba(0, 255, 102, 0.35));
+    }
+    .logo-box h1 {
+      margin: 0; font-size: 2.1rem; line-height: 1.02; letter-spacing: 1px;
+      text-shadow: 0 0 18px rgba(0, 255, 102, 0.35);
+    }
+    .logo-sub {
+      display: flex; align-items: center; gap: 10px; margin-top: 6px;
+      color: var(--neon); font-weight: bold; font-size: 0.98rem;
+    }
+    .logo-sub::before, .logo-sub::after { content: ""; flex: 1; height: 2px; background: #fff; }
+
+    .menu-frame {
+      border: 1px solid #2b2147; background: rgba(8, 10, 16, 0.92);
+      padding: 12px; display: flex; flex-direction: column; gap: 8px; border-radius: 5px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    }
+    .user-box { border: 1px solid #3c2a69; padding: 8px 10px; background: #06070c; border-radius: 3px; }
+    .user-box label { font-size: 0.7rem; color: #9c82e0; display: block; margin-bottom: 4px; }
+    .user-box input {
+      width: 100%; background: transparent; border: none; color: #fff;
+      font-family: inherit; font-size: 1.1rem; font-weight: bold; outline: none;
+    }
+    .user-warn { color: var(--danger); font-size: 0.72rem; display: none; margin-top: 4px; }
+
+    .nav-btn {
+      width: 100%; background: #080a10; border: 1px solid #2b2147; color: #e8eef7;
+      padding: 10px 12px; font-family: inherit; font-size: 0.9rem; font-weight: bold;
+      display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+      transition: transform 0.14s, border-color 0.14s, color 0.14s, background 0.14s;
+      border-radius: 3px;
+    }
+    .nav-btn:hover:not(:disabled) {
+      border-color: var(--neon); color: var(--neon); background: #0c1411; transform: translateX(4px);
+    }
+    .nav-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .sub-box {
+      border: 1px dashed var(--neon); background: #070c0a; padding: 10px;
+      display: none; flex-direction: column; gap: 7px; font-size: 0.8rem; border-radius: 3px;
+      animation: fadeSlide 0.16s ease;
+    }
+    .sub-box input {
+      width: 100%; background: #0c1310; border: 1px solid var(--neon); color: var(--neon);
+      padding: 7px; font-family: inherit; outline: none; border-radius: 3px;
+    }
+
+    /* Zona Derecha */
+    .right-col {
+      flex: 1; display: flex; flex-direction: column; justify-content: space-between;
+      align-items: flex-end; padding-left: 30px; animation: fadeSlide 0.3s ease;
+    }
+    .top-right { text-align: right; font-size: 0.82rem; color: #bbb; }
+    .stars-row { display: flex; gap: 16px; margin-top: 10px; justify-content: flex-end; }
+    .star { font-size: 2.1rem; color: #1d222b; text-shadow: 0 0 8px #000; transition: transform 0.2s; }
+    .star.earned { color: var(--warn); text-shadow: 0 0 14px rgba(255, 204, 0, 0.65); }
+
+    .disclaimer {
+      max-width: 530px; border: 1px solid rgba(255, 68, 85, 0.7);
+      background: rgba(255, 50, 65, 0.08); color: #ffd2d7;
+      padding: 12px 14px; font-size: 0.76rem; line-height: 1.45; border-radius: 4px;
+    }
+
+    /* Modal Info */
+    #modalOverlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.86); z-index: 50;
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-card {
+      width: 100%; max-width: 520px; background: #0b0f17; border: 1px solid var(--neon);
+      padding: 18px; border-radius: 6px; font-size: 0.84rem; line-height: 1.5;
+      animation: fadeSlide 0.18s ease;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Columna Izquierda -->
+  <div class="left-col">
+    <div class="logo-box">
+      <!-- Logo SVG Personalizado -->
+      <svg class="brand-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-label="Shadow Net Logo">
+        <defs>
+          <linearGradient id="snGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#00ff66"/>
+            <stop offset="100%" stop-color="#6e3aff"/>
+          </linearGradient>
+        </defs>
+        <rect x="3" y="3" width="58" height="58" rx="12" fill="#080c10" stroke="url(#snGrad)" stroke-width="3"/>
+        <circle cx="32" cy="27" r="12" fill="#0d151c" stroke="#00ff66" stroke-width="2.5"/>
+        <circle cx="28" cy="26" r="2.4" fill="#00ff66"/>
+        <circle cx="36" cy="26" r="2.4" fill="#00ff66"/>
+        <path d="M26 32h12" stroke="#00ff66" stroke-width="2" stroke-linecap="round"/>
+        <path d="M16 50c3-7 9-10 16-10s13 3 16 10" fill="none" stroke="#8e65ff" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+
+      <div>
+        <h1>Shadow Net<br>Terminal</h1>
+        <div class="logo-sub">Multiplayer</div>
+      </div>
+    </div>
+
+    <div class="menu-frame">
+      <div class="user-box">
+        <label>USERNAME (STREAM-SAFE)</label>
+        <input type="text" id="usernameInput" maxlength="16" placeholder="c00lkidd_v2yt">
+        <div id="userWarn" class="user-warn">⚠️ Nombre bloqueado por filtro stream-safe.</div>
+      </div>
+
+      <button class="nav-btn" id="btnOnlineToggle"><span>🌐 PLAY ONLINE (P2P)</span><span>&gt;</span></button>
+      <div id="p2pChoiceBox" class="sub-box">
+        <button class="nav-btn" onclick="goP2PLobby('create')"><span>➕ CREAR SALA P2P</span><span>&gt;</span></button>
+        <input type="text" id="directRoomCode" placeholder="Código de sala (opcional, ej. SN-A1B2C3)">
+        <button class="nav-btn" onclick="goP2PLobby('join')"><span>🔗 CONECTARSE A P2P.HTML</span><span>&gt;</span></button>
+      </div>
+
+      <button class="nav-btn" onclick="launchLocalSession()"><span>▶ PLAY SINGLEPLAYER</span><span>&gt;</span></button>
+      <button class="nav-btn" id="btnContinueSolo" disabled onclick="continueDirectGame()"><span>⏯ CONTINUE SOLO</span><span>&gt;</span></button>
+      <button class="nav-btn" onclick="openModal('settings')"><span>⚙️ SETTINGS [ESC]</span><span>&gt;</span></button>
+      <button class="nav-btn" onclick="openModal('howto')"><span>❓ HOW TO PLAY</span><span>&gt;</span></button>
+      <button class="nav-btn" onclick="openModal('credits')"><span>⭐ CREDITS</span><span>&gt;</span></button>
+      <button class="nav-btn" id="btnAch" onclick="openModal('ach')"><span>🏅 ACHIEVEMENTS</span><span>0/5</span></button>
+    </div>
+
+    <div style="font-size:0.75rem; color:#6d7c91;">V1.3.0-SVG • STREAM-SAFE EDITION</div>
+  </div>
+
+  <!-- Columna Derecha -->
+  <div class="right-col">
+    <div class="top-right">
+      <div>Hold <strong>"D"</strong> to clear Save Data (<span id="clearProg">0</span>%)</div>
+      <div class="stars-row" id="starsRow">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+    </div>
+
+    <div class="disclaimer">
+      <strong>⚠️ AVISO LEGAL Y STREAM-SAFE:</strong><br>
+      Proyecto fan/parodia experimental en navegador inspirado en juegos de terror y simulación multijugador.
+      <strong>NO conecta con la deep web real.</strong> Todos los enlaces, códigos y páginas son ficticios y están censurados para Twitch y YouTube.
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modalOverlay">
+    <div class="modal-card">
+      <div id="modalBody"></div>
+      <button class="nav-btn" style="margin-top:14px;" onclick="closeModal()"><span>CERRAR</span><span>[ESC]</span></button>
+    </div>
+  </div>
+
+<script>
+  const SAVE_KEY = "shadownet_save_v2";
+  const SETTINGS_KEY = "shadownet_settings_v2";
+  const P2P_BOOT_KEY = "shadownet_p2p_boot_v1";
+  const ACH_KEY = "shadownet_ach_v2";
+
+  const BANNED = ["nigg","fagg","retard","hitler","nazi","porn","xxx","rape","violacion","suicid","gore","cp","puto","puta","maricon"];
+  function sanitizeName(raw) {
+    const clean = (raw || "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
+    const norm = clean.toLowerCase().replace(/1/g,"i").replace(/3/g,"e").replace(/4/g,"a").replace(/0/g,"o").replace(/5/g,"s");
+    for (const b of BANNED) if (norm.includes(b)) return null;
+    return clean || "Anon_" + Math.floor(100 + Math.random() * 899);
+  }
+
+  const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{"sensitivity":1,"streamerSafe":true,"aboutBlank":false,"aboutBlankTitle":"Nueva pestaña"}');
+  const userInp = document.getElementById("usernameInput");
+  const userWarn = document.getElementById("userWarn");
+  userInp.value = localStorage.getItem("shadownet_last_user") || "";
+
+  userInp.addEventListener("input", () => {
+    userWarn.style.display = sanitizeName(userInp.value) === null ? "block" : "none";
+  });
+
+  // Actualizar estrellas, contador de logros y Continue
+  const rawSave = localStorage.getItem(SAVE_KEY);
+  const unlockedAch = JSON.parse(localStorage.getItem(ACH_KEY) || "[]");
+  document.getElementById("btnAch").lastElementChild.textContent = `${unlockedAch.length}/5`;
+  document.querySelectorAll("#starsRow .star").forEach((st, idx) => {
+    if (idx < unlockedAch.length) st.classList.add("earned");
+  });
+
+  if (rawSave) {
+    try {
+      const s = JSON.parse(rawSave);
+      const b = document.getElementById("btnContinueSolo");
+      b.disabled = false;
+      b.firstElementChild.textContent = `⏯ CONTINUE (${s.player} • ${(s.codesFound || []).length}/8)`;
+    } catch (e) {}
+  }
+
+  document.getElementById("btnOnlineToggle").onclick = () => {
+    const box = document.getElementById("p2pChoiceBox");
+    box.style.display = box.style.display === "flex" ? "none" : "flex";
+  };
+
+  function navigateWithOptions(url) {
+    const targetUrl = new URL(url, window.location.href).href;
+    if (settings.aboutBlank) {
+      const win = window.open("about:blank", "_blank");
+      if (win) {
+        win.document.open();
+        win.document.write(`<!DOCTYPE html><html><head><title>${settings.aboutBlankTitle || "Nueva pestaña"}</title><style>body,html{margin:0;width:100%;height:100%;background:#000;overflow:hidden;}iframe{width:100%;height:100%;border:none;}</style></head><body><iframe src="${targetUrl}"></iframe></body></html>`);
+        win.document.close();
+        return;
+      }
+    }
+    window.location.href = targetUrl;
+  }
+
+  function validateAndSaveUser() {
+    const name = sanitizeName(userInp.value);
+    if (!name) {
+      alert("Nickname bloqueado por el filtro stream-safe.");
+      return null;
+    }
+    localStorage.setItem("shadownet_last_user", name);
+    return name;
+  }
+
+  function goP2PLobby(action) {
+    const name = validateAndSaveUser();
+    if (!name) return;
+    sessionStorage.setItem(P2P_BOOT_KEY, JSON.stringify({
+      action,
+      playerName: name,
+      joinCode: document.getElementById("directRoomCode").value.trim().toUpperCase()
+    }));
+    navigateWithOptions("p2p.html");
+  }
+
+  function launchLocalSession() {
+    const name = validateAndSaveUser();
+    if (!name) return;
+    navigateWithOptions("local-session.html");
+  }
+
+  function continueDirectGame() {
+    const name = validateAndSaveUser();
+    if (!name) return;
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE_KEY) || "{}");
+      s.player = name;
+      localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+    } catch (e) {}
+    navigateWithOptions("game.html");
+  }
+
+  // Hold "D" para borrar datos guardados
+  let holdTimer = null, holdPct = 0;
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Escape") closeModal();
+    if (e.code === "KeyD" && document.activeElement !== userInp && !holdTimer) {
+      holdTimer = setInterval(() => {
+        holdPct += 5;
+        document.getElementById("clearProg").textContent = Math.min(100, holdPct);
+        if (holdPct >= 100) {
+          clearInterval(holdTimer); holdTimer = null;
+          localStorage.removeItem(SAVE_KEY);
+          localStorage.removeItem(ACH_KEY);
+          location.reload();
+        }
+      }, 60);
+    }
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.code === "KeyD" && holdTimer) {
+      clearInterval(holdTimer); holdTimer = null; holdPct = 0;
+      document.getElementById("clearProg").textContent = "0";
+    }
+  });
+
+  function openModal(type) {
+    const body = document.getElementById("modalBody");
+    if (type === "settings") {
+      body.innerHTML = `
+        <h3>⚙️ SETTINGS</h3>
+        <label>Sensibilidad: <span id="sVal">${settings.sensitivity}</span></label><br>
+        <input type="range" min="0.3" max="2.5" step="0.1" value="${settings.sensitivity}" style="width:100%"
+          onchange="settings.sensitivity=parseFloat(this.value); document.getElementById('sVal').textContent=this.value; localStorage.setItem('${SETTINGS_KEY}', JSON.stringify(settings));"><br><br>
+        <label><input type="checkbox" ${settings.aboutBlank?"checked":""} onchange="settings.aboutBlank=this.checked; localStorage.setItem('${SETTINGS_KEY}', JSON.stringify(settings));"> Abrir en pestaña about:blank custom</label><br><br>
+        <input type="text" value="${settings.aboutBlankTitle || 'Nueva pestaña'}" placeholder="Título pestaña about:blank"
+          onchange="settings.aboutBlankTitle=this.value; localStorage.setItem('${SETTINGS_KEY}', JSON.stringify(settings));"
+          style="width:100%; background:#06090e; border:1px solid #00ff66; color:#00ff66; padding:7px;">
+      `;
+    } else if (type === "howto") {
+      body.innerHTML = `
+        <h3>❓ HOW TO PLAY</h3>
+        <p>• <strong>Singleplayer:</strong> Configura tu noche en <strong>local-session.html</strong> y entra a <strong>game.html</strong>.</p>
+        <p>• <strong>P2P Multiplayer:</strong> Crea o únete en <strong>p2p.html</strong>, elige el color de tu personaje <strong>SVG</strong> y juega las 7 noches en <strong>game-p2p.html</strong>.</p>
+      `;
+    } else if (type === "credits") {
+      body.innerHTML = `
+        <h3>⭐ CREDITS</h3>
+        <p>• <strong>Port &amp; UI Web:</strong> Shadow Net Team / Stream-Safe Edition.</p>
+        <p>• <strong>Inspiración de Lobby:</strong> FNaF Online Multiplayer &amp; simulación de terror/OS en navegador.</p>
+        <p>• <strong>Motor y Red:</strong> Three.js + PeerJS (WebRTC) + SVG Vector.</p>
+      `;
+    } else if (type === "ach") {
+      body.innerHTML = `<h3>🏅 LOGROS DESBLOQUEADOS (${unlockedAch.length}/5)</h3><p>${unlockedAch.length ? unlockedAch.join(", ") : "Aún no tienes logros desbloqueados."}</p>`;
+    }
+    document.getElementById("modalOverlay").style.display = "flex";
+  }
+  function closeModal() { document.getElementById("modalOverlay").style.display = "none"; }
+</script>
+</body>
+</html>
